@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       season_ids:
-        description: "IDs de temporada separadas por coma (vacío = temporada actual)"
+        description: "IDs de temporada separados por coma (vacío = temporada actual)"
         required: false
         default: ""
       run_backtest:
@@ -24,11 +24,17 @@ permissions:
 jobs:
   pipeline:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+
     env:
       THESTATSAPI_KEY: ${{ secrets.THESTATSAPI_KEY }}
       THESTATSAPI_SEASON_IDS: ${{ inputs.season_ids }}
+      THESTATSAPI_COMPETITION_ID: ${{ vars.THESTATSAPI_COMPETITION_ID }}
+      THESTATSAPI_BASE_URL: ${{ vars.THESTATSAPI_BASE_URL }}
+      THESTATSAPI_STATS_LIMIT: ${{ vars.THESTATSAPI_STATS_LIMIT }}
       OMP_NUM_THREADS: "2"
       OPENBLAS_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
 
     steps:
       - name: Checkout repository
@@ -38,32 +44,28 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
+          cache: pip
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          python -m pip install -r requirements.txt
 
-      - name: Fetch real Premier League data from TheStatsAPI
-        run: |
-          python -m src.ingest
+      - name: Fetch real Premier League data
+        run: python -m src.ingest
 
       - name: Run walk-forward backtest
-        if: inputs.run_backtest == 'true'
-        run: |
-          python -m src.backtest
+        if: github.event_name != 'workflow_dispatch' || inputs.run_backtest == 'true'
+        run: python -m src.backtest
 
       - name: Train ensemble models
-        if: inputs.skip_train != 'true'
-        run: |
-          python -m src.train
+        if: github.event_name != 'workflow_dispatch' || inputs.skip_train != 'true'
+        run: python -m src.train
 
       - name: Generate upcoming match predictions
-        run: |
-          python -m src.predict
+        run: python -m src.predict
 
-      - name: Upload backtest, metrics, and predictions artifacts
+      - name: Upload outputs
         uses: actions/upload-artifact@v4
         with:
           name: premier-ensemble-outputs-${{ github.run_id }}
@@ -71,16 +73,25 @@ jobs:
             models/metrics.json
             models/backtest_report.json
             data/predictions/
+          if-no-files-found: warn
           retention-days: 30
 
       - name: Commit updated outputs
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/raw/matches.csv data/upcoming/fixtures.csv models/metrics.json models/backtest_report.json data/predictions/latest_predictions.csv data/predictions/backtest_history.csv
+
+          git add \
+            data/raw/matches.csv \
+            data/upcoming/fixtures.csv \
+            models/metrics.json \
+            models/backtest_report.json \
+            data/predictions/latest_predictions.csv \
+            data/predictions/backtest_history.csv
+
           if git diff --staged --quiet; then
             echo "Sin cambios para commitear."
           else
-            git commit -m "chore: run Premier League backtest, training, and projections [skip ci]"
+            git commit -m "chore: update Premier League model outputs [skip ci]"
             git push
           fi
