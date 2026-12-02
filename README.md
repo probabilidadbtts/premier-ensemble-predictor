@@ -1,10 +1,10 @@
 # Premier League Ensemble Predictor
 
-Pipeline reproducible para descargar resultados y fixtures de Premier League, crear características temporales, entrenar modelos de probabilidad, evaluar con backtesting walk-forward y producir predicciones.
+Pipeline automatizado para descubrir temporadas y equipos de TheStatsAPI, descargar resultados y fixtures, enriquecer partidos con estadísticas disponibles, generar características temporales (últimos 5/10 partidos), entrenar modelos, validar con walk-forward y publicar predicciones como artefactos de GitHub Actions.
 
-## Requisitos y ejecución
+## Ejecución
 
-Se recomienda Python 3.11. Instala dependencias y ejecuta desde la raíz del repositorio:
+Python 3.11 recomendado. Desde la raíz:
 
 ```bash
 python -m pip install -r requirements.txt
@@ -14,16 +14,24 @@ python -m src.train
 python -m src.predict
 ```
 
-La ingesta consulta TheStatsAPI: descubre competiciones activas con `GET /football/competitions`, identifica Premier League y descarga partidos finalizados y programados con `GET /football/matches`. La URL base predeterminada es `https://api.thestatsapi.com/v1.0.0`; puede cambiarse con `THESTATSAPI_BASE_URL` si tu plan usa otra versión.
+La acción programada `.github/workflows/train_and_predict.yml` automatiza la cadena de ingesta, backtest, entrenamiento y predicciones. También puede iniciarse manualmente y seleccionar IDs de temporada.
 
-Configura `THESTATSAPI_KEY` como secreto/variable de entorno. Para seleccionar temporadas (IDs `sn_...`) usa `THESTATSAPI_SEASON_IDS` separado por comas. Si el catálogo no identifica la Premier League automáticamente, fija `THESTATSAPI_COMPETITION_ID` (`comp_...`). El histórico predeterminado cubre cinco años y los fixtures hasta un año futuro.
+## Configuración de TheStatsAPI
 
-Las estadísticas por partido se consultan opcionalmente desde `/football/matches/{match_id}/stats`: `THESTATSAPI_STATS_LIMIT` limita la cantidad de partidos recientes que se enriquecen y por defecto es `0`, para no gastar cuota inesperadamente. Los códigos `STATS_NOT_AVAILABLE_AT_SOURCE` y `ADDON_REQUIRED` dejan las métricas como nulas, sin generar valores simulados. Las respuestas HTTP 429 se reintentan respetando `Retry-After` y se reportan las cabeceras de cuota.
+Obligatorio: `THESTATSAPI_KEY`. Opcionales:
 
-## Mercados
+| Variable | Comportamiento |
+| --- | --- |
+| `THESTATSAPI_BASE_URL` | URL base; por defecto `https://api.thestatsapi.com/v1.0.0` |
+| `THESTATSAPI_COMPETITION_ID` | ID `comp_...`; si se omite, se descubre Premier League activa |
+| `THESTATSAPI_SEASON_IDS` | IDs `sn_...` separados por coma; vacío usa descubrimiento automático |
+| `THESTATSAPI_SEASONS_BACK` | Número de temporadas a descargar automáticamente (por defecto 5) |
+| `THESTATSAPI_STATS_LIMIT` | Número de partidos finalizados recientes a consultar en `/stats`; por defecto 0 para proteger cuotas. Los datos no disponibles se guardan como nulos |
 
-El entrenamiento produce probabilidades para `btts_yes`, `over_1_5`, `over_2_5` y `over_3_5`. Las características se calculan cronológicamente a partir de resultados anteriores. Si la fuente ofrece xG y se habilita su ingesta, esas columnas se añaden como características; los valores no disponibles se mantienen vacíos para la imputación del modelo.
+La ingesta consulta `/football/competitions`, luego `/football/matches` por competición, temporada y estado. Guarda `data/raw/season_catalog.csv` y `team_catalog.csv` junto con `matches.csv`; los partidos futuros quedan en `data/upcoming/fixtures.csv`. Los errores 429 respetan `Retry-After` y registran las cuotas restantes. `STATS_NOT_AVAILABLE_AT_SOURCE` y `ADDON_REQUIRED` no interrumpen la ingesta: dejan los campos de estadísticas vacíos.
 
-## Automatización y límites
+## Datos y mercados
 
-El pipeline también puede ejecutarse desde GitHub Actions. Respeta las cuotas y permisos asociados a la clave API y revisa cobertura y calidad de datos antes de usar las probabilidades en decisiones.
+Las características evitan usar el resultado del propio partido: incluyen promedios rolling por equipo (5/10 partidos), descanso, forma y, cuando la fuente los proporciona, xG, tiros, tiros a puerta, córners, grandes ocasiones y posesión. Los campos ausentes permanecen nulos y el pipeline de modelos los imputa dentro del entrenamiento. Objetivos: BTTS y over 1.5/2.5/3.5 goles. No se fabrican cuotas, estadísticas ni predicciones de datos no disponibles.
+
+Los archivos principales se escriben en `data/raw/`, `data/upcoming/`, `data/predictions/` y `models/`. Revisa cobertura, calidad y métricas fuera de muestra antes de usar las probabilidades en decisiones.
