@@ -38,7 +38,7 @@ class TheStatsAPIError(RuntimeError):
 
 
 def _base_url() -> str:
-    return os.environ.get("THESTATSAPI_BASE_URL", "https://api.thestatsapi.com/v1.0.0").rstrip("/")
+    return os.environ.get("THESTATSAPI_BASE_URL", "https://api.thestatsapi.com/api").rstrip("/")
 
 
 def _get_session() -> requests.Session:
@@ -205,7 +205,7 @@ def _extract_stat_values(payload: Any) -> dict[str, Any]:
 
 def _competition(session: requests.Session) -> dict[str, Any]:
     configured = os.environ.get("THESTATSAPI_COMPETITION_ID", "").strip()
-    payload = _request_json(session, "/football/competitions", {"active_only": "true"})
+    payload = _request_json(session, "/football/competitions")
     competitions = _items(payload, ("competitions", "data", "results", "items"))
     if configured:
         selected = next((c for c in competitions if str(_first(c, "competition_id", "id", "comp_id")) == configured), None)
